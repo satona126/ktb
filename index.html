@@ -139,8 +139,22 @@
                     </button>
                 </form>
 
+                <!-- 既存のルーム一覧（コード入力欄の下に表示） -->
+                <div class="mt-6 pt-5 border-t border-slate-100">
+                    <div class="flex items-center justify-between mb-2.5">
+                        <h3 class="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                            <i data-lucide="hash" class="w-3.5 h-3.5"></i>
+                            <span>ルーム一覧</span>
+                        </h3>
+                        <span id="room-count" class="text-[10px] text-slate-400">0件</span>
+                    </div>
+                    <div id="room-list-container" class="flex flex-wrap gap-2 max-h-28 overflow-y-auto">
+                        <!-- JSでルーム一覧を描画 -->
+                    </div>
+                </div>
+
                 <!-- 接続ステータス -->
-                <div id="auth-status" class="mt-6 flex items-center justify-center gap-2 text-xs text-slate-400">
+                <div id="auth-status" class="mt-5 flex items-center justify-center gap-2 text-xs text-slate-400">
                     <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
                     <span class="text-emerald-600 font-medium">ローカルモードで準備完了（別タブでもリアルタイム同期）</span>
                 </div>
@@ -150,7 +164,7 @@
         <!-- 2. チャット画面 -->
         <div id="chat-view" class="hidden w-full h-full flex-col bg-slate-50">
             <!-- チャットヘッダー -->
-            <header class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shadow-sm shrink-0 pr-72 sm:pr-80">
+            <header class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shadow-sm shrink-0">
                 <div class="flex items-center gap-3 min-w-0">
                     <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                         <i data-lucide="hash" class="w-5 h-5"></i>
@@ -167,7 +181,7 @@
                             </button>
                         </div>
                         <p class="text-[11px] text-slate-500 truncate">
-                            表示名: <span id="current-nickname" class="font-medium text-slate-700">名無し</span>
+                            合言葉ルーム
                         </p>
                     </div>
                 </div>
@@ -223,7 +237,6 @@
 
         // アプリ状態管理
         let currentRoomCode = null;
-        let currentNickname = "名無し";
 
         // ストレージキー定義
         const BOARD_STORAGE_KEY = 'secret_chat_bulletin_board_v1';
@@ -233,15 +246,16 @@
         const channel = new BroadcastChannel('secret_chat_local_channel');
 
         // DOM要素
+        const bulletinBoard = document.getElementById('bulletin-board');
         const entryView = document.getElementById('entry-view');
         const chatView = document.getElementById('chat-view');
         const joinForm = document.getElementById('join-form');
-        const nicknameInput = document.getElementById('nickname-input');
         const roomCodeInput = document.getElementById('room-code-input');
         const joinBtn = document.getElementById('join-btn');
+        const roomListContainer = document.getElementById('room-list-container');
+        const roomCountEl = document.getElementById('room-count');
 
         const currentRoomCodeEl = document.getElementById('current-room-code');
-        const currentNicknameEl = document.getElementById('current-nickname');
         const copyCodeBtn = document.getElementById('copy-code-btn');
         const leaveBtn = document.getElementById('leave-btn');
         const messagesContainer = document.getElementById('messages-container');
@@ -351,15 +365,14 @@
 
             boardMessagesContainer.innerHTML = posts.map(post => {
                 const isMine = post.uid === currentUserId;
-                const name = escapeHTML(post.nickname || '名無し');
                 const text = escapeHTML(post.text).replace(/\n/g, '<br>');
                 const time = formatTime(post.timestamp);
 
                 return `
                     <div class="bg-white border ${isMine ? 'border-indigo-200' : 'border-slate-200/80'} rounded-xl p-2 shadow-sm animate-fade-in">
                         <div class="flex items-center justify-between mb-0.5">
-                            <span class="text-[11px] font-bold ${isMine ? 'text-indigo-600' : 'text-slate-700'} truncate max-w-[140px]">
-                                ${name} ${isMine ? '<span class="text-[9px] font-normal bg-indigo-50 px-1 py-0.5 rounded ml-1">自分</span>' : ''}
+                            <span class="text-[10px] font-bold ${isMine ? 'text-indigo-600' : 'text-slate-500'}">
+                                ${isMine ? '自分' : 'だれか'}
                             </span>
                             <span class="text-[9px] text-slate-400 font-mono shrink-0">${time}</span>
                         </div>
@@ -375,14 +388,12 @@
             const text = boardInput.value.trim();
             if (!text) return;
 
-            const nickname = nicknameInput.value.trim() || currentNickname || '名無し';
             boardInput.value = '';
 
             const posts = loadJsonFromStorage(BOARD_STORAGE_KEY, []);
             posts.push({
                 id: 'post_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
                 text: text,
-                nickname: nickname,
                 uid: currentUserId,
                 timestamp: Date.now()
             });
@@ -411,23 +422,68 @@
             return ROOM_STORAGE_PREFIX + encodeURIComponent(roomCode);
         }
 
-        joinForm.addEventListener('submit', (e) => {
-            e.preventDefault();
-            const code = roomCodeInput.value.trim();
-            if (!code) return;
+        /**
+         * 保存されているルーム一覧を取得して描画
+         */
+        function renderRoomList() {
+            const rooms = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key && key.startsWith(ROOM_STORAGE_PREFIX)) {
+                    const code = decodeURIComponent(key.slice(ROOM_STORAGE_PREFIX.length));
+                    const msgs = loadJsonFromStorage(key, []);
+                    rooms.push({ code, count: msgs.length });
+                }
+            }
 
+            roomCountEl.textContent = `${rooms.length}件`;
+
+            if (rooms.length === 0) {
+                roomListContainer.innerHTML = `<p class="text-[11px] text-slate-400">まだルームがありません。コードを入力して作成できます。</p>`;
+                return;
+            }
+
+            roomListContainer.innerHTML = rooms.map(room => `
+                <button
+                    type="button"
+                    data-room-code="${escapeHTML(room.code)}"
+                    class="room-chip inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 border border-slate-200 rounded-full text-xs font-mono font-medium text-slate-700 transition"
+                >
+                    <span>#${escapeHTML(room.code)}</span>
+                    <span class="text-[10px] text-slate-400 font-sans">(${room.count})</span>
+                </button>
+            `).join('');
+
+            roomListContainer.querySelectorAll('.room-chip').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const code = btn.getAttribute('data-room-code');
+                    enterRoom(code);
+                });
+            });
+        }
+
+        /**
+         * 指定したルームに入室する
+         */
+        function enterRoom(code) {
             currentRoomCode = code;
-            currentNickname = nicknameInput.value.trim() || '名無し';
 
-            // 画面切り替え
+            // 画面切り替え（チャット中は掲示板を非表示）
             currentRoomCodeEl.textContent = currentRoomCode;
-            currentNicknameEl.textContent = currentNickname;
             entryView.classList.add('hidden');
+            bulletinBoard.classList.add('hidden');
             chatView.classList.remove('hidden');
             chatView.classList.add('flex');
 
             renderChatMessages();
             chatInput.focus();
+        }
+
+        joinForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const code = roomCodeInput.value.trim();
+            if (!code) return;
+            enterRoom(code);
         });
 
         function renderChatMessages() {
@@ -448,7 +504,6 @@
 
             messagesContainer.innerHTML = messages.map(msg => {
                 const isMine = msg.uid === currentUserId;
-                const name = escapeHTML(msg.nickname || '名無し');
                 const text = escapeHTML(msg.text);
                 const time = formatTime(msg.timestamp);
 
@@ -466,7 +521,6 @@
                 } else {
                     return `
                         <div class="flex flex-col items-start animate-fade-in">
-                            <span class="text-[11px] font-medium text-slate-500 ml-1 mb-1">${name}</span>
                             <div class="flex items-end gap-2 max-w-[85%] sm:max-w-[70%]">
                                 <div class="bg-white text-slate-800 border border-slate-200 px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-sm text-sm break-words leading-relaxed">
                                     ${text}
@@ -495,13 +549,13 @@
             messages.push({
                 id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
                 text: text,
-                nickname: currentNickname,
                 uid: currentUserId,
                 timestamp: Date.now()
             });
 
             localStorage.setItem(key, JSON.stringify(messages));
             renderChatMessages();
+            renderRoomList();
             channel.postMessage({ type: 'CHAT_UPDATED', roomCode: currentRoomCode });
         });
 
@@ -510,12 +564,14 @@
             if (currentRoomCode) copyToClipboard(currentRoomCode);
         });
 
-        // 退出ボタン
+        // 退出ボタン（メニュー画面に戻るため掲示板を再表示）
         leaveBtn.addEventListener('click', () => {
             currentRoomCode = null;
             chatView.classList.add('hidden');
             chatView.classList.remove('flex');
             entryView.classList.remove('hidden');
+            bulletinBoard.classList.remove('hidden');
+            renderRoomList();
             roomCodeInput.focus();
         });
 
@@ -524,21 +580,28 @@
             if (!event.data) return;
             if (event.data.type === 'BOARD_UPDATED') {
                 renderBoardPosts();
-            } else if (event.data.type === 'CHAT_UPDATED' && event.data.roomCode === currentRoomCode) {
-                renderChatMessages();
+            } else if (event.data.type === 'CHAT_UPDATED') {
+                renderRoomList();
+                if (event.data.roomCode === currentRoomCode) {
+                    renderChatMessages();
+                }
             }
         };
 
         window.addEventListener('storage', (event) => {
             if (event.key === BOARD_STORAGE_KEY) {
                 renderBoardPosts();
-            } else if (currentRoomCode && event.key === getRoomKey(currentRoomCode)) {
-                renderChatMessages();
+            } else if (event.key && event.key.startsWith(ROOM_STORAGE_PREFIX)) {
+                renderRoomList();
+                if (currentRoomCode && event.key === getRoomKey(currentRoomCode)) {
+                    renderChatMessages();
+                }
             }
         });
 
         // 初期描画
         renderBoardPosts();
+        renderRoomList();
     </script>
 </body>
 </html>
