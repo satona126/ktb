@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ことば通信</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts (Inter & Noto Sans JP) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.25s ease-out forwards;
+        }
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen w-screen overflow-hidden relative">
+
+    <!-- トースト通知コンテナ -->
+    <div id="toast-container" class="fixed bottom-4 left-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- ========================================== -->
+    <!-- 共有掲示板（画面右上に小さく常時表示） -->
+    <!-- ========================================== -->
+    <aside id="bulletin-board" class="fixed top-3 right-3 z-40 w-64 sm:w-72 max-h-[340px] bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-xl flex flex-col overflow-hidden">
+        <!-- 掲示板ヘッダー -->
+        <div class="px-3 py-2.5 bg-indigo-600 text-white flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-1.5">
+                <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+                <h2 class="text-xs font-bold tracking-wide">共有掲示板（全員に表示）</h2>
+            </div>
+            <span class="text-[10px] bg-indigo-500/80 px-1.5 py-0.5 rounded-full font-medium">常時表示</span>
+        </div>
+
+        <!-- 投稿一覧エリア -->
+        <div id="board-messages-container" class="flex-1 overflow-y-auto p-2.5 space-y-2 bg-slate-50/70 min-h-[120px] max-h-[210px]">
+            <!-- JSで投稿を描画 -->
+        </div>
+
+        <!-- 掲示板投稿フォーム -->
+        <form id="board-form" class="p-2 bg-white border-t border-slate-200/80 flex items-end gap-1.5 shrink-0">
+            <textarea
+                id="board-input"
+                rows="1"
+                placeholder="コードを書き込む..."
+                class="flex-1 text-xs bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 resize-none leading-tight"
+                required
+            ></textarea>
+            <button
+                type="submit"
+                class="p-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl transition shrink-0 shadow-sm"
+                title="掲示板に投稿"
+            >
+                <i data-lucide="send" class="w-3.5 h-3.5"></i>
+            </button>
+        </form>
+    </aside>
+
+    <!-- ========================================== -->
+    <!-- メインエリア（入室画面 ＆ チャット画面） -->
+    <!-- ========================================== -->
+    <main class="w-full h-full flex flex-col">
+
+        <!-- 1. 入室画面（合言葉・コード入力） -->
+        <div id="entry-view" class="w-full h-full flex items-center justify-center p-4">
+            <div class="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200/80 p-6 sm:p-8 animate-fade-in">
+                <div class="text-center mb-6">
+                    <div class="w-14 h-14 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-inner">
+                        <i data-lucide="message-square-lock" class="w-7 h-7"></i>
+                    </div>
+                    <h1 class="text-xl sm:text-2xl font-bold text-slate-900">合言葉チャット</h1>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-1.5">
+                        同じコードを入力した相手とチャットできます。<br>
+                        コードは右上の掲示板で共有できます。
+                    </p>
+                </div>
+
+                <form id="join-form" class="space-y-4">
+                    <div>
+                        <label for="nickname-input" class="block text-xs font-semibold text-slate-600 mb-1.5">
+                            ニックネーム（任意）
+                        </label>
+                        <input
+                            type="text"
+                            id="nickname-input"
+                            placeholder="例：たろう"
+                            maxlength="20"
+                            class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition"
+                        >
+                    </div>
+
+                    <div>
+                        <label for="room-code-input" class="block text-xs font-semibold text-slate-600 mb-1.5">
+                            合言葉（コード）<span class="text-rose-500 ml-1">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            id="room-code-input"
+                            placeholder="例：1234 や abc-room"
+                            maxlength="32"
+                            required
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition"
+                        >
+                    </div>
+
+                    <button
+                        type="submit"
+                        id="join-btn"
+                        class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-semibold rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-2 text-sm disabled:opacity-50"
+                    >
+                        <i data-lucide="log-in" class="w-4 h-4"></i>
+                        <span>チャットに入室する</span>
+                    </button>
+                </form>
+
+                <!-- 接続ステータス -->
+                <div id="auth-status" class="mt-6 flex items-center justify-center gap-2 text-xs text-slate-400">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span class="text-emerald-600 font-medium">ローカルモードで準備完了（別タブでもリアルタイム同期）</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. チャット画面 -->
+        <div id="chat-view" class="hidden w-full h-full flex-col bg-slate-50">
+            <!-- チャットヘッダー -->
+            <header class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shadow-sm shrink-0 pr-72 sm:pr-80">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                        <i data-lucide="hash" class="w-5 h-5"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span id="current-room-code" class="font-mono font-bold text-slate-900 text-sm sm:text-base truncate">----</span>
+                            <button
+                                id="copy-code-btn"
+                                class="text-slate-400 hover:text-indigo-600 p-1 rounded-lg hover:bg-indigo-50 transition"
+                                title="コードをコピー"
+                            >
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-slate-500 truncate">
+                            表示名: <span id="current-nickname" class="font-medium text-slate-700">名無し</span>
+                        </p>
+                    </div>
+                </div>
+
+                <button
+                    id="leave-btn"
+                    class="px-3 py-1.5 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition flex items-center gap-1.5 shrink-0"
+                >
+                    <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">退出</span>
+                </button>
+            </header>
+
+            <!-- メッセージ表示エリア -->
+            <div id="messages-container" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+                <!-- JSでメッセージを描画 -->
+            </div>
+
+            <!-- チャット入力フォーム -->
+            <footer class="bg-white border-t border-slate-200 p-3 sm:p-4 shrink-0">
+                <form id="chat-form" class="max-w-4xl mx-auto flex items-center gap-2">
+                    <input
+                        type="text"
+                        id="chat-input"
+                        placeholder="メッセージを入力..."
+                        autocomplete="off"
+                        class="flex-1 bg-slate-100 border border-slate-200 rounded-2xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition"
+                        required
+                    >
+                    <button
+                        type="submit"
+                        class="px-5 py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-semibold rounded-2xl shadow-md shadow-indigo-600/20 transition flex items-center gap-1.5 shrink-0"
+                    >
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline text-sm">送信</span>
+                    </button>
+                </form>
+            </footer>
+        </div>
+    </main>
+
+    <!-- ローカルリアルタイム同期（Firebase不使用）ロジック -->
+    <script>
+        // Lucideアイコンの初期化
+        lucide.createIcons();
+
+        // ユーザー識別用IDの生成・保持（タブごとにユニークなID）
+        let currentUserId = sessionStorage.getItem('chat_uid');
+        if (!currentUserId) {
+            currentUserId = 'user_' + Math.random().toString(36).substring(2, 10);
+            sessionStorage.setItem('chat_uid', currentUserId);
+        }
+
+        // アプリ状態管理
+        let currentRoomCode = null;
+        let currentNickname = "名無し";
+
+        // ストレージキー定義
+        const BOARD_STORAGE_KEY = 'secret_chat_bulletin_board_v1';
+        const ROOM_STORAGE_PREFIX = 'secret_chat_room_v1_';
+
+        // 同じブラウザの別タブ・ウィンドウとリアルタイム通信するチャンネル
+        const channel = new BroadcastChannel('secret_chat_local_channel');
+
+        // DOM要素
+        const entryView = document.getElementById('entry-view');
+        const chatView = document.getElementById('chat-view');
+        const joinForm = document.getElementById('join-form');
+        const nicknameInput = document.getElementById('nickname-input');
+        const roomCodeInput = document.getElementById('room-code-input');
+        const joinBtn = document.getElementById('join-btn');
+
+        const currentRoomCodeEl = document.getElementById('current-room-code');
+        const currentNicknameEl = document.getElementById('current-nickname');
+        const copyCodeBtn = document.getElementById('copy-code-btn');
+        const leaveBtn = document.getElementById('leave-btn');
+        const messagesContainer = document.getElementById('messages-container');
+        const chatForm = document.getElementById('chat-form');
+        const chatInput = document.getElementById('chat-input');
+
+        const boardMessagesContainer = document.getElementById('board-messages-container');
+        const boardForm = document.getElementById('board-form');
+        const boardInput = document.getElementById('board-input');
+
+        // 初期状態で入室ボタンを有効化
+        joinBtn.disabled = false;
+
+        // ==========================================
+        // ユーティリティ関数
+        // ==========================================
+
+        /**
+         * トースト通知を表示する (alertの代替)
+         */
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgClass = type === 'error' ? 'bg-rose-600' : type === 'success' ? 'bg-emerald-600' : 'bg-slate-800';
+            toast.className = `${bgClass} text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg animate-fade-in pointer-events-auto flex items-center gap-2`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 2800);
+        }
+
+        /**
+         * XSS防止のためのHTMLエスケープ
+         */
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str.replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                "'": '&#39;',
+                '"': '&quot;'
+            }[tag] || tag));
+        }
+
+        /**
+         * 時刻フォーマット (HH:MM)
+         */
+        function formatTime(timestamp) {
+            if (!timestamp) return '';
+            const date = new Date(timestamp);
+            const h = String(date.getHours()).padStart(2, '0');
+            const m = String(date.getMinutes()).padStart(2, '0');
+            return `${h}:${m}`;
+        }
+
+        /**
+         * クリップボードにコピー (iFrame対応)
+         */
+        function copyToClipboard(text) {
+            const tempInput = document.createElement('textarea');
+            tempInput.value = text;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try {
+                document.execCommand('copy');
+                showToast(`コード「${text}」をコピーしました`, 'success');
+            } catch (err) {
+                showToast('コピーに失敗しました', 'error');
+            }
+            document.body.removeChild(tempInput);
+        }
+
+        /**
+         * localStorageから安全にJSONを読み込む
+         */
+        function loadJsonFromStorage(key, fallback = []) {
+            try {
+                const raw = localStorage.getItem(key);
+                return raw ? JSON.parse(raw) : fallback;
+            } catch (e) {
+                return fallback;
+            }
+        }
+
+        // ==========================================
+        // 共有掲示板 (localStorage + BroadcastChannel)
+        // ==========================================
+        function getBoardPosts() {
+            const posts = loadJsonFromStorage(BOARD_STORAGE_KEY, []);
+            return posts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        }
+
+        function renderBoardPosts() {
+            const posts = getBoardPosts();
+            if (posts.length === 0) {
+                boardMessagesContainer.innerHTML = `
+                    <div class="text-center text-[11px] text-slate-400 py-6 leading-relaxed">
+                        まだ投稿がありません。<br>「コード：1234 で待ってます！」のように<br>気軽に書いてみましょう。
+                    </div>
+                `;
+                return;
+            }
+
+            boardMessagesContainer.innerHTML = posts.map(post => {
+                const isMine = post.uid === currentUserId;
+                const name = escapeHTML(post.nickname || '名無し');
+                const text = escapeHTML(post.text).replace(/\n/g, '<br>');
+                const time = formatTime(post.timestamp);
+
+                return `
+                    <div class="bg-white border ${isMine ? 'border-indigo-200' : 'border-slate-200/80'} rounded-xl p-2 shadow-sm animate-fade-in">
+                        <div class="flex items-center justify-between mb-0.5">
+                            <span class="text-[11px] font-bold ${isMine ? 'text-indigo-600' : 'text-slate-700'} truncate max-w-[140px]">
+                                ${name} ${isMine ? '<span class="text-[9px] font-normal bg-indigo-50 px-1 py-0.5 rounded ml-1">自分</span>' : ''}
+                            </span>
+                            <span class="text-[9px] text-slate-400 font-mono shrink-0">${time}</span>
+                        </div>
+                        <p class="text-xs text-slate-700 break-words leading-snug">${text}</p>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 掲示板への投稿
+        boardForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = boardInput.value.trim();
+            if (!text) return;
+
+            const nickname = nicknameInput.value.trim() || currentNickname || '名無し';
+            boardInput.value = '';
+
+            const posts = loadJsonFromStorage(BOARD_STORAGE_KEY, []);
+            posts.push({
+                id: 'post_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+                text: text,
+                nickname: nickname,
+                uid: currentUserId,
+                timestamp: Date.now()
+            });
+
+            // 最新50件だけ保持
+            if (posts.length > 50) posts.splice(0, posts.length - 50);
+
+            localStorage.setItem(BOARD_STORAGE_KEY, JSON.stringify(posts));
+            renderBoardPosts();
+            channel.postMessage({ type: 'BOARD_UPDATED' });
+            showToast('掲示板に投稿しました', 'success');
+        });
+
+        // Shift+Enterで改行、Enterで送信
+        boardInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                boardForm.dispatchEvent(new Event('submit'));
+            }
+        });
+
+        // ==========================================
+        // チャットルーム (localStorage + BroadcastChannel)
+        // ==========================================
+        function getRoomKey(roomCode) {
+            return ROOM_STORAGE_PREFIX + encodeURIComponent(roomCode);
+        }
+
+        joinForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const code = roomCodeInput.value.trim();
+            if (!code) return;
+
+            currentRoomCode = code;
+            currentNickname = nicknameInput.value.trim() || '名無し';
+
+            // 画面切り替え
+            currentRoomCodeEl.textContent = currentRoomCode;
+            currentNicknameEl.textContent = currentNickname;
+            entryView.classList.add('hidden');
+            chatView.classList.remove('hidden');
+            chatView.classList.add('flex');
+
+            renderChatMessages();
+            chatInput.focus();
+        });
+
+        function renderChatMessages() {
+            if (!currentRoomCode) return;
+            const messages = loadJsonFromStorage(getRoomKey(currentRoomCode), []);
+            messages.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+
+            if (messages.length === 0) {
+                messagesContainer.innerHTML = `
+                    <div class="flex flex-col items-center justify-center h-full text-slate-400 text-sm text-center py-10">
+                        <i data-lucide="message-circle" class="w-10 h-10 mb-2 opacity-40"></i>
+                        <p>ルーム「<span class="font-mono font-semibold text-slate-600">${escapeHTML(currentRoomCode)}</span>」に入室しました。<br>最初のメッセージを送ってみましょう！</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            messagesContainer.innerHTML = messages.map(msg => {
+                const isMine = msg.uid === currentUserId;
+                const name = escapeHTML(msg.nickname || '名無し');
+                const text = escapeHTML(msg.text);
+                const time = formatTime(msg.timestamp);
+
+                if (isMine) {
+                    return `
+                        <div class="flex flex-col items-end animate-fade-in">
+                            <div class="flex items-end gap-2 max-w-[85%] sm:max-w-[70%]">
+                                <span class="text-[10px] text-slate-400 font-mono mb-1 shrink-0">${time}</span>
+                                <div class="bg-indigo-600 text-white px-4 py-2.5 rounded-2xl rounded-br-sm shadow-sm text-sm break-words leading-relaxed">
+                                    ${text}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    return `
+                        <div class="flex flex-col items-start animate-fade-in">
+                            <span class="text-[11px] font-medium text-slate-500 ml-1 mb-1">${name}</span>
+                            <div class="flex items-end gap-2 max-w-[85%] sm:max-w-[70%]">
+                                <div class="bg-white text-slate-800 border border-slate-200 px-4 py-2.5 rounded-2xl rounded-bl-sm shadow-sm text-sm break-words leading-relaxed">
+                                    ${text}
+                                </div>
+                                <span class="text-[10px] text-slate-400 font-mono mb-1 shrink-0">${time}</span>
+                            </div>
+                        </div>
+                    `;
+                }
+            }).join('');
+
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // チャットメッセージ送信
+        chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (!currentRoomCode) return;
+
+            const text = chatInput.value.trim();
+            if (!text) return;
+
+            chatInput.value = '';
+            const key = getRoomKey(currentRoomCode);
+            const messages = loadJsonFromStorage(key, []);
+            messages.push({
+                id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+                text: text,
+                nickname: currentNickname,
+                uid: currentUserId,
+                timestamp: Date.now()
+            });
+
+            localStorage.setItem(key, JSON.stringify(messages));
+            renderChatMessages();
+            channel.postMessage({ type: 'CHAT_UPDATED', roomCode: currentRoomCode });
+        });
+
+        // コードコピーボタン
+        copyCodeBtn.addEventListener('click', () => {
+            if (currentRoomCode) copyToClipboard(currentRoomCode);
+        });
+
+        // 退出ボタン
+        leaveBtn.addEventListener('click', () => {
+            currentRoomCode = null;
+            chatView.classList.add('hidden');
+            chatView.classList.remove('flex');
+            entryView.classList.remove('hidden');
+            roomCodeInput.focus();
+        });
+
+        // 別タブ・別ウィンドウからの更新を受信してリアルタイム反映
+        channel.onmessage = (event) => {
+            if (!event.data) return;
+            if (event.data.type === 'BOARD_UPDATED') {
+                renderBoardPosts();
+            } else if (event.data.type === 'CHAT_UPDATED' && event.data.roomCode === currentRoomCode) {
+                renderChatMessages();
+            }
+        };
+
+        window.addEventListener('storage', (event) => {
+            if (event.key === BOARD_STORAGE_KEY) {
+                renderBoardPosts();
+            } else if (currentRoomCode && event.key === getRoomKey(currentRoomCode)) {
+                renderChatMessages();
+            }
+        });
+
+        // 初期描画
+        renderBoardPosts();
+    </script>
+</body>
+</html>
