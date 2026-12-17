@@ -256,6 +256,145 @@
         joinBtn.disabled = false;
 
         // ==========================================
+        // ヘルパー関数
+        // ==========================================
+
+        /**
+         * HTMLエスケープ処理（XSS対策）
+         */
+        function escapeHTML(str) {
+            if (typeof str !== 'string') return '';
+            return str.replace(/[&<>'"]/g, tag => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                "'": '&#39;',
+                '"': '&quot;'
+            }[tag] || tag));
+        }
+
+        /**
+         * タイムスタンプを HH:MM 形式に変換
+         */
+        function formatTime(timestamp) {
+            const d = new Date(timestamp);
+            const h = String(d.getHours()).padStart(2, '0');
+            const m = String(d.getMinutes()).padStart(2, '0');
+            return `${h}:${m}`;
+        }
+
+        /**
+         * トースト通知を表示
+         */
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            toast.className = 'bg-slate-800 text-white text-xs px-4 py-2.5 rounded-xl shadow-lg animate-fade-in';
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 2500);
+        }
+
+        /**
+         * クリップボードへコピー（iFrame対応）
+         */
+        function copyToClipboard(text) {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.left = '-9999px';
+            document.body.appendChild(textArea);
+            textArea.focus();
+            textArea.select();
+            try {
+                document.execCommand('copy');
+                showToast(`コード「${text}」をコピーしました`);
+            } catch (err) {
+                showToast('コピーに失敗しました');
+            }
+            document.body.removeChild(textArea);
+        }
+
+        // ==========================================
+        // 共有掲示板（localStorageに保存＆全員共有）
+        // ==========================================
+
+        /**
+         * 掲示板の投稿を取得
+         */
+        function getBoardPosts() {
+            try {
+                const raw = localStorage.getItem(BOARD_STORAGE_KEY);
+                return raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        /**
+         * 掲示板の投稿一覧を描画
+         */
+        function renderBoardPosts() {
+            const posts = getBoardPosts();
+            if (posts.length === 0) {
+                boardMessagesContainer.innerHTML = `
+                    <div class="text-center text-[11px] text-slate-400 py-6">
+                        まだ投稿がありません。<br>コードを書き込んでみましょう！
+                    </div>
+                `;
+                return;
+            }
+
+            boardMessagesContainer.innerHTML = posts.map(post => {
+                const text = escapeHTML(post.text);
+                const time = formatTime(post.timestamp);
+                return `
+                    <div class="bg-white border border-slate-200/80 rounded-xl p-2 shadow-sm animate-fade-in">
+                        <p class="text-xs text-slate-700 whitespace-pre-wrap break-words leading-relaxed">${text}</p>
+                        <div class="text-[10px] text-slate-400 text-right mt-1 font-mono">${time}</div>
+                    </div>
+                `;
+            }).join('');
+
+            boardMessagesContainer.scrollTop = boardMessagesContainer.scrollHeight;
+        }
+
+        // 掲示板への投稿処理
+        boardForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = boardInput.value.trim();
+            if (!text) return;
+
+            const posts = getBoardPosts();
+            posts.push({
+                id: 'post_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+                text: text,
+                timestamp: Date.now()
+            });
+
+            // 最新50件まで保持
+            if (posts.length > 50) posts.splice(0, posts.length - 50);
+
+            localStorage.setItem(BOARD_STORAGE_KEY, JSON.stringify(posts));
+            boardInput.value = '';
+            renderBoardPosts();
+            channel.postMessage({ type: 'BOARD_UPDATED' });
+        });
+
+        // 掲示板入力欄でEnterキー送信（Shift+Enterで改行）
+        boardInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                boardForm.dispatchEvent(new Event('submit'));
+            }
+        });
+
+        // ==========================================
         // チャットルーム (保存なし・BroadcastChannelのみ)
         // ==========================================
 
