@@ -139,20 +139,6 @@
                     </button>
                 </form>
 
-                <!-- 既存のルーム一覧（コード入力欄の下に表示） -->
-                <div class="mt-6 pt-5 border-t border-slate-100">
-                    <div class="flex items-center justify-between mb-2.5">
-                        <h3 class="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                            <i data-lucide="hash" class="w-3.5 h-3.5"></i>
-                            <span>ルーム一覧</span>
-                        </h3>
-                        <span id="room-count" class="text-[10px] text-slate-400">0件</span>
-                    </div>
-                    <div id="room-list-container" class="flex flex-wrap gap-2 max-h-28 overflow-y-auto">
-                        <!-- JSでルーム一覧を描画 -->
-                    </div>
-                </div>
-
                 <!-- 接続ステータス -->
                 <div id="auth-status" class="mt-5 flex items-center justify-center gap-2 text-xs text-slate-400">
                     <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -238,12 +224,14 @@
         // アプリ状態管理
         let currentRoomCode = null;
 
-        // ストレージキー定義
+        // ストレージキー定義（掲示板のみ保存）
         const BOARD_STORAGE_KEY = 'secret_chat_bulletin_board_v1';
-        const ROOM_STORAGE_PREFIX = 'secret_chat_room_v1_';
 
         // 同じブラウザの別タブ・ウィンドウとリアルタイム通信するチャンネル
         const channel = new BroadcastChannel('secret_chat_local_channel');
+
+        // ルーム内のメッセージ（保存せずメモリ上のみで保持）
+        let roomMessages = [];
 
         // DOM要素
         const bulletinBoard = document.getElementById('bulletin-board');
@@ -252,8 +240,6 @@
         const joinForm = document.getElementById('join-form');
         const roomCodeInput = document.getElementById('room-code-input');
         const joinBtn = document.getElementById('join-btn');
-        const roomListContainer = document.getElementById('room-list-container');
-        const roomCountEl = document.getElementById('room-count');
 
         const currentRoomCodeEl = document.getElementById('current-room-code');
         const copyCodeBtn = document.getElementById('copy-code-btn');
@@ -270,203 +256,15 @@
         joinBtn.disabled = false;
 
         // ==========================================
-        // ユーティリティ関数
+        // チャットルーム (保存なし・BroadcastChannelのみ)
         // ==========================================
-
-        /**
-         * トースト通知を表示する (alertの代替)
-         */
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toast-container');
-            const toast = document.createElement('div');
-            const bgClass = type === 'error' ? 'bg-rose-600' : type === 'success' ? 'bg-emerald-600' : 'bg-slate-800';
-            toast.className = `${bgClass} text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg animate-fade-in pointer-events-auto flex items-center gap-2`;
-            toast.textContent = message;
-            container.appendChild(toast);
-            setTimeout(() => {
-                toast.style.opacity = '0';
-                toast.style.transition = 'opacity 0.3s ease';
-                setTimeout(() => toast.remove(), 300);
-            }, 2800);
-        }
-
-        /**
-         * XSS防止のためのHTMLエスケープ
-         */
-        function escapeHTML(str) {
-            if (!str) return '';
-            return str.replace(/[&<>'"]/g, tag => ({
-                '&': '&amp;',
-                '<': '&lt;',
-                '>': '&gt;',
-                "'": '&#39;',
-                '"': '&quot;'
-            }[tag] || tag));
-        }
-
-        /**
-         * 時刻フォーマット (HH:MM)
-         */
-        function formatTime(timestamp) {
-            if (!timestamp) return '';
-            const date = new Date(timestamp);
-            const h = String(date.getHours()).padStart(2, '0');
-            const m = String(date.getMinutes()).padStart(2, '0');
-            return `${h}:${m}`;
-        }
-
-        /**
-         * クリップボードにコピー (iFrame対応)
-         */
-        function copyToClipboard(text) {
-            const tempInput = document.createElement('textarea');
-            tempInput.value = text;
-            document.body.appendChild(tempInput);
-            tempInput.select();
-            try {
-                document.execCommand('copy');
-                showToast(`コード「${text}」をコピーしました`, 'success');
-            } catch (err) {
-                showToast('コピーに失敗しました', 'error');
-            }
-            document.body.removeChild(tempInput);
-        }
-
-        /**
-         * localStorageから安全にJSONを読み込む
-         */
-        function loadJsonFromStorage(key, fallback = []) {
-            try {
-                const raw = localStorage.getItem(key);
-                return raw ? JSON.parse(raw) : fallback;
-            } catch (e) {
-                return fallback;
-            }
-        }
-
-        // ==========================================
-        // 共有掲示板 (localStorage + BroadcastChannel)
-        // ==========================================
-        function getBoardPosts() {
-            const posts = loadJsonFromStorage(BOARD_STORAGE_KEY, []);
-            return posts.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        }
-
-        function renderBoardPosts() {
-            const posts = getBoardPosts();
-            if (posts.length === 0) {
-                boardMessagesContainer.innerHTML = `
-                    <div class="text-center text-[11px] text-slate-400 py-6 leading-relaxed">
-                        まだ投稿がありません。<br>「コード：1234 で待ってます！」のように<br>気軽に書いてみましょう。
-                    </div>
-                `;
-                return;
-            }
-
-            boardMessagesContainer.innerHTML = posts.map(post => {
-                const isMine = post.uid === currentUserId;
-                const text = escapeHTML(post.text).replace(/\n/g, '<br>');
-                const time = formatTime(post.timestamp);
-
-                return `
-                    <div class="bg-white border ${isMine ? 'border-indigo-200' : 'border-slate-200/80'} rounded-xl p-2 shadow-sm animate-fade-in">
-                        <div class="flex items-center justify-between mb-0.5">
-                            <span class="text-[10px] font-bold ${isMine ? 'text-indigo-600' : 'text-slate-500'}">
-                                ${isMine ? '自分' : 'だれか'}
-                            </span>
-                            <span class="text-[9px] text-slate-400 font-mono shrink-0">${time}</span>
-                        </div>
-                        <p class="text-xs text-slate-700 break-words leading-snug">${text}</p>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        // 掲示板への投稿
-        boardForm.addEventListener('submit', (e) => {
-            e.preventDefault();
-            const text = boardInput.value.trim();
-            if (!text) return;
-
-            boardInput.value = '';
-
-            const posts = loadJsonFromStorage(BOARD_STORAGE_KEY, []);
-            posts.push({
-                id: 'post_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
-                text: text,
-                uid: currentUserId,
-                timestamp: Date.now()
-            });
-
-            // 最新50件だけ保持
-            if (posts.length > 50) posts.splice(0, posts.length - 50);
-
-            localStorage.setItem(BOARD_STORAGE_KEY, JSON.stringify(posts));
-            renderBoardPosts();
-            channel.postMessage({ type: 'BOARD_UPDATED' });
-            showToast('掲示板に投稿しました', 'success');
-        });
-
-        // Shift+Enterで改行、Enterで送信
-        boardInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                boardForm.dispatchEvent(new Event('submit'));
-            }
-        });
-
-        // ==========================================
-        // チャットルーム (localStorage + BroadcastChannel)
-        // ==========================================
-        function getRoomKey(roomCode) {
-            return ROOM_STORAGE_PREFIX + encodeURIComponent(roomCode);
-        }
-
-        /**
-         * 保存されているルーム一覧を取得して描画
-         */
-        function renderRoomList() {
-            const rooms = [];
-            for (let i = 0; i < localStorage.length; i++) {
-                const key = localStorage.key(i);
-                if (key && key.startsWith(ROOM_STORAGE_PREFIX)) {
-                    const code = decodeURIComponent(key.slice(ROOM_STORAGE_PREFIX.length));
-                    const msgs = loadJsonFromStorage(key, []);
-                    rooms.push({ code, count: msgs.length });
-                }
-            }
-
-            roomCountEl.textContent = `${rooms.length}件`;
-
-            if (rooms.length === 0) {
-                roomListContainer.innerHTML = `<p class="text-[11px] text-slate-400">まだルームがありません。コードを入力して作成できます。</p>`;
-                return;
-            }
-
-            roomListContainer.innerHTML = rooms.map(room => `
-                <button
-                    type="button"
-                    data-room-code="${escapeHTML(room.code)}"
-                    class="room-chip inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 border border-slate-200 rounded-full text-xs font-mono font-medium text-slate-700 transition"
-                >
-                    <span>#${escapeHTML(room.code)}</span>
-                    <span class="text-[10px] text-slate-400 font-sans">(${room.count})</span>
-                </button>
-            `).join('');
-
-            roomListContainer.querySelectorAll('.room-chip').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const code = btn.getAttribute('data-room-code');
-                    enterRoom(code);
-                });
-            });
-        }
 
         /**
          * 指定したルームに入室する
          */
         function enterRoom(code) {
             currentRoomCode = code;
+            roomMessages = [];
 
             // 画面切り替え（チャット中は掲示板を非表示）
             currentRoomCodeEl.textContent = currentRoomCode;
@@ -488,10 +286,8 @@
 
         function renderChatMessages() {
             if (!currentRoomCode) return;
-            const messages = loadJsonFromStorage(getRoomKey(currentRoomCode), []);
-            messages.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
 
-            if (messages.length === 0) {
+            if (roomMessages.length === 0) {
                 messagesContainer.innerHTML = `
                     <div class="flex flex-col items-center justify-center h-full text-slate-400 text-sm text-center py-10">
                         <i data-lucide="message-circle" class="w-10 h-10 mb-2 opacity-40"></i>
@@ -502,7 +298,7 @@
                 return;
             }
 
-            messagesContainer.innerHTML = messages.map(msg => {
+            messagesContainer.innerHTML = roomMessages.map(msg => {
                 const isMine = msg.uid === currentUserId;
                 const text = escapeHTML(msg.text);
                 const time = formatTime(msg.timestamp);
@@ -544,19 +340,16 @@
             if (!text) return;
 
             chatInput.value = '';
-            const key = getRoomKey(currentRoomCode);
-            const messages = loadJsonFromStorage(key, []);
-            messages.push({
+            const msg = {
                 id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
                 text: text,
                 uid: currentUserId,
                 timestamp: Date.now()
-            });
+            };
 
-            localStorage.setItem(key, JSON.stringify(messages));
+            roomMessages.push(msg);
             renderChatMessages();
-            renderRoomList();
-            channel.postMessage({ type: 'CHAT_UPDATED', roomCode: currentRoomCode });
+            channel.postMessage({ type: 'CHAT_MESSAGE', roomCode: currentRoomCode, message: msg });
         });
 
         // コードコピーボタン
@@ -567,11 +360,12 @@
         // 退出ボタン（メニュー画面に戻るため掲示板を再表示）
         leaveBtn.addEventListener('click', () => {
             currentRoomCode = null;
+            roomMessages = [];
             chatView.classList.add('hidden');
             chatView.classList.remove('flex');
             entryView.classList.remove('hidden');
             bulletinBoard.classList.remove('hidden');
-            renderRoomList();
+            roomCodeInput.value = '';
             roomCodeInput.focus();
         });
 
@@ -580,9 +374,9 @@
             if (!event.data) return;
             if (event.data.type === 'BOARD_UPDATED') {
                 renderBoardPosts();
-            } else if (event.data.type === 'CHAT_UPDATED') {
-                renderRoomList();
-                if (event.data.roomCode === currentRoomCode) {
+            } else if (event.data.type === 'CHAT_MESSAGE') {
+                if (event.data.roomCode === currentRoomCode && event.data.message) {
+                    roomMessages.push(event.data.message);
                     renderChatMessages();
                 }
             }
@@ -591,17 +385,11 @@
         window.addEventListener('storage', (event) => {
             if (event.key === BOARD_STORAGE_KEY) {
                 renderBoardPosts();
-            } else if (event.key && event.key.startsWith(ROOM_STORAGE_PREFIX)) {
-                renderRoomList();
-                if (currentRoomCode && event.key === getRoomKey(currentRoomCode)) {
-                    renderChatMessages();
-                }
             }
         });
 
         // 初期描画
         renderBoardPosts();
-        renderRoomList();
     </script>
 </body>
 </html>
